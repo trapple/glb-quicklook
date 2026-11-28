@@ -1,5 +1,6 @@
 name: GLBQuickLook
 options:
+  developmentLanguage: en
   bundleIdPrefix: jp.trapple
   deploymentTarget:
     macOS: "15.0"
@@ -24,18 +25,32 @@ schemes:
     test:
       targets: [UnitTests]
 
-# GLTFKit2 は SPM binaryTarget (動的 XCFramework)。SPM 経由だと XcodeGen で
-# 埋め込みを構成できないため、Makefile の vendor ターゲットで直接取得する
+# The Makefile builds a universal macOS framework from the pinned fork revision.
 targets:
   GLBQuickLook:
     type: application
     platform: macOS
-    sources: [GLBQuickLook, Shared]
+    settings:
+      base:
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_OPTIMIZATION: space
+    sources:
+      - path: Artwork/AppIcon.icon
+        type: file
+        buildPhase: resources
+      - GLBQuickLook
+      - Localization
+      - Shared
+      - path: ThirdParty/GLTFKit2
+        includes: ["*.swift"]
+      - path: ThirdParty/GLTFKit2/LICENSE
+        buildPhase: resources
     info:
       path: GLBQuickLook/Info.plist
       properties:
         CFBundleShortVersionString: "$(MARKETING_VERSION)"
         CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
+        CFBundleDisplayName: GLB Quick Look
         NSPrincipalClass: NSApplication
         NSMainStoryboardFile: ""
         CFBundleDocumentTypes:
@@ -55,13 +70,18 @@ targets:
         embed: true
       # GLTFKit2 は動的フレームワーク。ホスト側に embed し、appex は dyld の
       # 親アプリ Frameworks 探索パス経由で解決する
-      - framework: vendor/GLTFKit2.xcframework
+      - framework: vendor/otri/current/GLTFKit2.framework
         embed: true
 
   PreviewExtension:
     type: app-extension
     platform: macOS
-    sources: [PreviewExtension, Shared]
+    sources:
+      - PreviewExtension
+      - Localization
+      - Shared
+      - path: ThirdParty/GLTFKit2
+        includes: ["*.swift"]
     settings:
       base:
         # 親アプリの bundle ID をプレフィックスにしないと ValidateEmbeddedBinary で失敗する
@@ -71,6 +91,9 @@ targets:
       path: PreviewExtension/PreviewExtension.entitlements
       properties:
         com.apple.security.app-sandbox: true
+        # Share only the appearance domain with the host, including in ad-hoc builds.
+        com.apple.security.temporary-exception.shared-preference.read-write:
+          - jp.trapple.GLBQuickLook.Appearance
     info:
       path: PreviewExtension/Info.plist
       properties:
@@ -86,7 +109,7 @@ targets:
             QLSupportedContentTypes: [org.khronos.glb]
             QLSupportsSearchableItems: false
     dependencies:
-      - framework: vendor/GLTFKit2.xcframework
+      - framework: vendor/otri/current/GLTFKit2.framework
         embed: false
 
   UnitTests:
@@ -97,6 +120,32 @@ targets:
         GENERATE_INFOPLIST_FILE: YES
     sources:
       - Tests
-      - path: Shared/EntityFraming.swift
-      - path: Shared/ModelTransform.swift
-      - path: Shared/EntitySanitizer.swift
+      - Shared
+      - path: ThirdParty/GLTFKit2
+        includes: ["*.swift"]
+      - PreviewExtension/PreviewViewController.swift
+      - GLBQuickLook/AppDelegate.swift
+      - GLBQuickLook/ViewerHostView.swift
+      - GLBQuickLook/ModelWindowView.swift
+      - GLBQuickLook/WelcomeCubeView.swift
+      - path: GLBQuickLook/WelcomeCube.glb
+        buildPhase: resources
+    dependencies:
+      - framework: vendor/otri/current/GLTFKit2.framework
+        embed: true
+
+  FuzzProbe:
+    type: tool
+    platform: macOS
+    sources:
+      - Tools/FuzzProbe
+      - Shared
+      - path: ThirdParty/GLTFKit2
+        includes: ["*.swift"]
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        LD_RUNPATH_SEARCH_PATHS: '$(inherited) "$(PROJECT_DIR)/vendor/otri/current"'
+    dependencies:
+      - framework: vendor/otri/current/GLTFKit2.framework
+        embed: false

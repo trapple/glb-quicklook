@@ -2,19 +2,30 @@ APP := GLBQuickLook
 DERIVED := build
 FIXTURE_BASE := https://github.com/KhronosGroup/glTF-Sample-Assets/raw/main/Models
 
-GLTFKIT2_VERSION := 0.5.15
-GLTFKIT2_URL := https://github.com/warrenm/GLTFKit2/releases/download/$(GLTFKIT2_VERSION)/GLTFKit2.xcframework.zip
-GLTFKIT2_SHA256 := 9d0c338282acce4986494aa02a5f1495278f56c60d43f31453fefea6875b4928
+GLTFKIT2_REVISION := 5e7ba313760399019087b68fa370f34ff4599563
+GLTFKIT2_REPOSITORY := https://github.com/otri/GLTFKit2.git
+GLTFKIT2_LOCAL ?= ../GLTFKit2
+GLTFKIT2_BUILD := vendor/otri/$(GLTFKIT2_REVISION)
+GLTFKIT2_SOURCE := $(GLTFKIT2_BUILD)/source
 
-.PHONY: gen build install test ql reset fixtures vendor release release-check
+.PHONY: gen build install test ql reset fixtures fuzz-fixtures fuzz-fixtures-check fuzz-test vendor release release-check
 
-vendor/GLTFKit2.xcframework:
-	mkdir -p vendor
-	curl -L --max-time 300 -o vendor/GLTFKit2.xcframework.zip $(GLTFKIT2_URL)
-	echo "$(GLTFKIT2_SHA256)  vendor/GLTFKit2.xcframework.zip" | shasum -a 256 -c -
-	cd vendor && unzip -oq GLTFKit2.xcframework.zip && rm GLTFKit2.xcframework.zip
+$(GLTFKIT2_BUILD)/.built: Makefile
+	git init --quiet "$(GLTFKIT2_SOURCE)"
+	@if git -C "$(GLTFKIT2_LOCAL)" cat-file -e "$(GLTFKIT2_REVISION)^{commit}" 2>/dev/null; then \
+		git -C "$(GLTFKIT2_SOURCE)" fetch --depth=1 "$(abspath $(GLTFKIT2_LOCAL))" "$(GLTFKIT2_REVISION)"; \
+	else \
+		git -C "$(GLTFKIT2_SOURCE)" fetch --depth=1 "$(GLTFKIT2_REPOSITORY)" "$(GLTFKIT2_REVISION)"; \
+	fi
+	git -C "$(GLTFKIT2_SOURCE)" checkout --quiet --detach "$(GLTFKIT2_REVISION)"
+	xcodebuild -project "$(GLTFKIT2_SOURCE)/GLTFKit2/GLTFKit2.xcodeproj" -scheme GLTFKit2 \
+		-configuration Release -destination 'generic/platform=macOS' -derivedDataPath "$(GLTFKIT2_BUILD)/derived" \
+		ARCHS="arm64 x86_64" ONLY_ACTIVE_ARCH=NO CODE_SIGNING_ALLOWED=NO BUILD_LIBRARY_FOR_DISTRIBUTION=YES build
+	ditto "$(GLTFKIT2_BUILD)/derived/Build/Products/Release/GLTFKit2.framework" "$(GLTFKIT2_BUILD)/GLTFKit2.framework"
+	touch "$@"
 
-vendor: vendor/GLTFKit2.xcframework
+vendor: $(GLTFKIT2_BUILD)/.built
+	ln -sfn "$(GLTFKIT2_REVISION)" vendor/otri/current
 
 gen: vendor
 	xcodegen generate
@@ -49,6 +60,17 @@ release:
 release-check:
 	bash scripts/release.sh check
 
+fuzz-fixtures:
+	python3 scripts/generate_fuzz_fixtures.py
+
+fuzz-fixtures-check:
+	python3 scripts/generate_fuzz_fixtures.py --check
+
+fuzz-test: gen fuzz-fixtures-check
+	xcodebuild -project $(APP).xcodeproj -target FuzzProbe -configuration Debug \
+		SYMROOT=$(CURDIR)/$(DERIVED)/Build/Products build
+	python3 scripts/run_fuzz_fixtures.py
+
 fixtures:
 	mkdir -p fixtures
 	curl -L --max-time 120 -o fixtures/Box.glb           $(FIXTURE_BASE)/Box/glTF-Binary/Box.glb
@@ -56,3 +78,14 @@ fixtures:
 	curl -L --max-time 120 -o fixtures/DamagedHelmet.glb $(FIXTURE_BASE)/DamagedHelmet/glTF-Binary/DamagedHelmet.glb
 	curl -L --max-time 120 -o fixtures/Fox.glb           $(FIXTURE_BASE)/Fox/glTF-Binary/Fox.glb
 	printf 'this is not a glb' > fixtures/broken.glb
+
+# Generate the geometry-heavy fixture locally so it stays out of Git.
+$(DERIVED)/load-stress/grid.glb:
+	mkdir -p $(DERIVED)/load-stress
+	python3 scripts/generate_load_stress.py "$@"
+
+.PHONY: stress-test
+stress-test: gen $(DERIVED)/load-stress/grid.glb
+	TEST_RUNNER_GLB_STRESS_MODEL="$(abspath $(DERIVED)/load-stress/grid.glb)" xcodebuild \
+		-project $(APP).xcodeproj -scheme $(APP) -configuration Release -derivedDataPath $(DERIVED) \
+		-parallel-testing-enabled NO -only-testing:UnitTests/ModelLoadStressTests test

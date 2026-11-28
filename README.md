@@ -5,8 +5,9 @@ English | [日本語](README-ja.md)
 A macOS Quick Look extension that previews .glb (glTF Binary) files with the spacebar in Finder.
 Native implementation with RealityKit + GLTFKit2 — no WebView, no auto-rotation.
 
-- Drag to orbit, pinch or two-finger scroll to zoom, right-drag (or Shift+drag) to pan
-- Toggle dark ⇄ light background with the button in the top-right corner
+- Drag to orbit. Right-drag, Shift-drag, or Command-drag to pan.
+- On a trackpad, slide two fingers to pan and pinch to dolly closer or farther away. On a Magic Mouse, scroll to zoom or hold Command while scrolling to pan.
+- Choose **Follow System**, **Light Mode**, or **Dark Mode** from the circle in the upper-right corner of any preview or from **View → Preview Background** in the app. The app and Finder share the choice across open previews and remember it for the next model.
 - Broken files fall back to the standard Quick Look file info view
 - Opening a .glb with the app (Finder's "Open With" / Cmd+O) shows it in a standalone viewer window
   - To make it the default app for double-click: select a .glb in Finder → "Get Info" → "Open with:" → choose GLBQuickLook → "Change All…"
@@ -33,9 +34,15 @@ Still nothing? Check the registration with `pluginkit -m | grep GLBQuickLook`.
 
 ```bash
 make fixtures  # download sample .glb files (Khronos samples) into fixtures/
+make fuzz-fixtures-check  # verify the checked-in targeted malformed/boundary GLBs
 make test      # unit tests
+make stress-test  # generate a 501 MB grid in build/load-stress and exercise the Release loader
 make ql        # open a preview directly via qlmanage -p fixtures/Box.glb
 ```
+
+The [targeted fuzz corpus](TestAssets/Fuzz/README.md) includes intentional parser,
+mesh, texture, and framing cases plus valid recovery controls. Regenerate it with
+`make fuzz-fixtures`; run the isolated loader and recovery checks with `make fuzz-test`.
 
 ## License
 
